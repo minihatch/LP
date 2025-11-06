@@ -1,0 +1,183 @@
+import java.util.*;
+
+class Process {
+    int pid, arrivalTime, burstTime, priority;
+    int remainingTime, completionTime, waitingTime, turnaroundTime;
+
+    // Constructor
+    Process(int pid, int at, int bt, int priority) {
+        this.pid = pid;
+        this.arrivalTime = at;
+        this.burstTime = bt;
+        this.priority = priority;
+        this.remainingTime = bt;  // initially remaining time = burst time
+    }
+}
+
+public class CPUScheduling {
+    static Scanner sc = new Scanner(System.in);
+
+    public static void main(String[] args) {
+        System.out.print("Enter number of processes: ");
+        int n = sc.nextInt();
+        List<Process> processes = new ArrayList<>();
+
+        // Input process details
+        for (int i = 0; i < n; i++) {
+            System.out.println("Enter AT, BT, Priority for P" + (i + 1) + ":");
+            int at = sc.nextInt();
+            int bt = sc.nextInt();
+            int pr = sc.nextInt();
+            processes.add(new Process(i + 1, at, bt, pr));
+        }
+
+        System.out.println("\n--- CPU Scheduling ---");
+
+        // Run all algorithms separately
+        resetProcesses(processes);
+        fcfs(new ArrayList<>(processes));
+
+        resetProcesses(processes);
+        sjfPreemptive(new ArrayList<>(processes));
+
+        resetProcesses(processes);
+        priorityNonPreemptive(new ArrayList<>(processes));
+
+        resetProcesses(processes);
+        roundRobin(new ArrayList<>(processes), 2); // Quantum = 2
+    }
+
+    // Reset all process values before running each algorithm
+    static void resetProcesses(List<Process> plist) {
+        for (Process p : plist) {
+            p.remainingTime = p.burstTime;
+            p.completionTime = 0;
+            p.waitingTime = 0;
+            p.turnaroundTime = 0;
+        }
+    }
+
+    // ---------- FCFS Scheduling ----------
+    static void fcfs(List<Process> plist) {
+        System.out.println("\nFCFS Scheduling:");
+        plist.sort(Comparator.comparingInt(p -> p.arrivalTime));
+        int time = 0;
+
+        for (Process p : plist) {
+            if (time < p.arrivalTime)
+                time = p.arrivalTime; // CPU waits if no process has arrived
+            p.completionTime = time + p.burstTime;
+            p.turnaroundTime = p.completionTime - p.arrivalTime;
+            p.waitingTime = p.turnaroundTime - p.burstTime;
+            time = p.completionTime;
+            printProcess(p);
+        }
+    }
+
+    // ---------- SJF (Preemptive) Scheduling ----------
+    static void sjfPreemptive(List<Process> plist) {
+        System.out.println("\nSJF Preemptive Scheduling:");
+        int completed = 0, time = 0, n = plist.size();
+
+        while (completed < n) {
+            Process shortest = null;
+            for (Process p : plist) {
+                if (p.arrivalTime <= time && p.remainingTime > 0) {
+                    if (shortest == null || p.remainingTime < shortest.remainingTime)
+                        shortest = p;
+                }
+            }
+
+            if (shortest == null) {
+                time++; // No process ready
+            } else {
+                shortest.remainingTime--;
+                time++;
+                if (shortest.remainingTime == 0) {
+                    shortest.completionTime = time;
+                    shortest.turnaroundTime = shortest.completionTime - shortest.arrivalTime;
+                    shortest.waitingTime = shortest.turnaroundTime - shortest.burstTime;
+                    printProcess(shortest);
+                    completed++;
+                }
+            }
+        }
+    }
+
+    // ---------- Priority Scheduling (Non-Preemptive) ----------
+    static void priorityNonPreemptive(List<Process> plist) {
+        System.out.println("\nPriority Scheduling (Non-Preemptive):");
+        int time = 0, completed = 0, n = plist.size();
+
+        while (completed < n) {
+            Process highest = null;
+            for (Process p : plist) {
+                if (p.arrivalTime <= time && p.remainingTime > 0) {
+                    // Lower number = higher priority
+                    if (highest == null || p.priority < highest.priority)
+                        highest = p;
+                }
+            }
+
+            if (highest == null) {
+                time++;
+            } else {
+                time += highest.burstTime;
+                highest.remainingTime = 0;
+                highest.completionTime = time;
+                highest.turnaroundTime = highest.completionTime - highest.arrivalTime;
+                highest.waitingTime = highest.turnaroundTime - highest.burstTime;
+                printProcess(highest);
+                completed++;
+            }
+        }
+    }
+
+    // ---------- Round Robin Scheduling ----------
+    static void roundRobin(List<Process> plist, int quantum) {
+        System.out.println("\nRound Robin Scheduling (q=" + quantum + "):");
+        Queue<Process> q = new LinkedList<>();
+        int time = 0;
+        plist.sort(Comparator.comparingInt(p -> p.arrivalTime));
+        int i = 0, n = plist.size(), completed = 0;
+
+        while (completed < n) {
+            // Add all processes that have arrived by current time
+            while (i < n && plist.get(i).arrivalTime <= time) {
+                q.add(plist.get(i));
+                i++;
+            }
+
+            if (q.isEmpty()) {
+                time++; // CPU idle
+            } else {
+                Process p = q.poll();
+                int exec = Math.min(quantum, p.remainingTime);
+                p.remainingTime -= exec;
+                time += exec;
+
+                // Add new arrivals during this quantum
+                while (i < n && plist.get(i).arrivalTime <= time) {
+                    q.add(plist.get(i));
+                    i++;
+                }
+
+                if (p.remainingTime > 0) {
+                    q.add(p); // re-add unfinished process
+                } else {
+                    p.completionTime = time;
+                    p.turnaroundTime = p.completionTime - p.arrivalTime;
+                    p.waitingTime = p.turnaroundTime - p.burstTime;
+                    printProcess(p);
+                    completed++;
+                }
+            }
+        }
+    }
+
+    // ---------- Utility: Print Process Info ----------
+    static void printProcess(Process p) {
+        System.out.println("P" + p.pid + " | CT=" + p.completionTime +
+                " TAT=" + p.turnaroundTime + " WT=" + p.waitingTime);
+    }
+}

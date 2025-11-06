@@ -1,0 +1,347 @@
+import java.util.*;   // Importing utility package for List, ArrayList, HashMap etc.
+import java.io.*;     // Importing for input-output (BufferedReader, InputStreamReader)
+
+// -----------------------------
+// CLASS: Symbol
+// Represents a label (variable or memory symbol) in the assembly code
+// -----------------------------
+class Symbol {
+    String name;     // Symbol name, e.g., "X"
+    int address;     // Memory address assigned to symbol (-1 if not defined yet)
+
+    // Constructor initializes name and address
+    Symbol(String name, int address) { 
+        this.name = name; 
+        this.address = address; 
+    }
+}
+
+// -----------------------------
+// CLASS: Literal
+// Represents constants written in the form =’5’, =’10’, etc.
+// -----------------------------
+class Literal {
+    String literal;   // Literal value, e.g., "='5'"
+    int address;      // Address assigned later in literal pool (-1 if not yet assigned)
+
+    Literal(String literal, int address) { 
+        this.literal = literal; 
+        this.address = address; 
+    }
+}
+
+// -----------------------------
+// MAIN CLASS: TwoPassAssembler
+// Implements both Pass-I and Pass-II of a two-pass assembler
+// -----------------------------
+public class TwoPassAssembler {
+
+    // ---------- PASS I DATA STRUCTURES ----------
+    static int LC = 0; // Location Counter (keeps track of memory location)
+    static List<Symbol> symbolTable = new ArrayList<>();     // Stores all labels
+    static List<Literal> literalTable = new ArrayList<>();   // Stores all literals
+    static List<String> intermediateCode = new ArrayList<>();// Stores intermediate representation
+
+    // Instruction sets for assembler
+    static String[] IS = {"ADD", "SUB", "MUL", "MOVER", "MOV"}; // Imperative statements
+    static String[] REG = {"AREG", "BREG", "CREG", "DREG"};      // Registers
+    static String[] AD = {"START", "END"};                       // Assembler directives
+    static String[] DL = {"DS", "DC"};                           // Declarative statements
+
+    // ---------- PASS II TABLES ----------
+    static Map<String, String> OPTAB = new HashMap<>();  // Opcode table
+    static Map<String, String> REGTAB = new HashMap<>(); // Register code table
+
+    // ---------- STATIC INITIALIZATION ----------
+    // Initialize opcode and register tables
+    static {
+        OPTAB.put("ADD", "01");
+        OPTAB.put("SUB", "02");
+        OPTAB.put("MUL", "03");
+        OPTAB.put("MOVER", "04");
+        OPTAB.put("MOV", "05");
+
+        REGTAB.put("AREG", "1");
+        REGTAB.put("BREG", "2");
+        REGTAB.put("CREG", "3");
+        REGTAB.put("DREG", "4");
+    }
+
+    // ---------- MAIN METHOD ----------
+    public static void main(String[] args) throws Exception {
+        System.out.println("Enter assembly program lines. Type 'END' (alone or as directive) to finish input.");
+
+        BufferedReader br = new BufferedReader(new InputStreamReader(System.in));
+        List<String> source = new ArrayList<>();
+
+        // Step 1: Take input line-by-line until END directive is encountered
+        while (true) {
+            String line = br.readLine();
+            if (line == null) break;
+            line = line.trim();
+            if (line.isEmpty()) continue;  // Ignore empty lines
+
+            source.add(line);
+
+            // Stop reading when "END" directive line appears
+            String[] t = line.split("\\s+");
+            if (t[0].equalsIgnoreCase("END")) break;
+        }
+
+        // Step 2: Execute Pass-I
+        pass1(source);
+
+        // Step 3: Assign addresses to literals after program ends
+        assignLiterals();
+
+        // Step 4: Display tables and intermediate code
+        System.out.println("\n--- INTERMEDIATE CODE ---");
+        for (String ic : intermediateCode) System.out.println(ic);
+
+        System.out.println("\n--- SYMBOL TABLE ---");
+        for (int i = 0; i < symbolTable.size(); i++) {
+            Symbol s = symbolTable.get(i);
+            System.out.println(i + "\t" + s.name + "\t" + (s.address == -1 ? "?" : s.address));
+        }
+
+        System.out.println("\n--- LITERAL TABLE ---");
+        for (int i = 0; i < literalTable.size(); i++) {
+            Literal l = literalTable.get(i);
+            System.out.println(i + "\t" + l.literal + "\t" + (l.address == -1 ? "?" : l.address));
+        }
+
+        // Step 5: Execute Pass-II (Machine Code Generation)
+        System.out.println("\n--- MACHINE CODE ---");
+        pass2();
+    }
+
+    // ---------------- PASS 1 ----------------
+    // Reads each line of assembly program
+    static void pass1(List<String> source) {
+        for (String line : source) {
+            processLine(line); // process each instruction line-by-line
+        }
+    }
+
+    // ---------------- PROCESS LINE ----------------
+    // This function interprets each line according to its type (directive/instruction/etc.)
+    static void processLine(String line) {
+        String tokens[] = line.split("[ ,]+"); // Split tokens by space or comma
+        if (tokens.length == 0) return;
+
+        String first = tokens[0]; // First token could be START, LABEL, or INSTRUCTION
+
+        // ---------------- START DIRECTIVE ----------------
+        if (first.equalsIgnoreCase("START")) {
+            // START <addr> initializes the LC
+            if (tokens.length >= 2) {
+                LC = Integer.parseInt(tokens[1]);
+                intermediateCode.add("AD(01) C(" + LC + ")");
+            } else {
+                System.err.println("START without address; assuming LC=0");
+                LC = 0;
+                intermediateCode.add("AD(01) C(" + LC + ")");
+            }
+            return;
+        }
+
+        // ---------------- END DIRECTIVE ----------------
+        if (first.equalsIgnoreCase("END")) {
+            intermediateCode.add("AD(02)");
+            // Literals are assigned after END (literal pool concept)
+            return;
+        }
+
+        // ---------------- DECLARATIVE STATEMENTS (DS / DC) ----------------
+        if (tokens.length >= 2 && Arrays.asList(DL).contains(tokens[1].toUpperCase())) {
+            String label = tokens[0];        // Label name, e.g., X in "X DS 1"
+            String dl = tokens[1].toUpperCase(); // DS or DC
+            int size = 1;
+            if (tokens.length >= 3) {
+                try { size = Integer.parseInt(tokens[2]); } catch (Exception e) { size = 1; }
+            }
+
+            // Add symbol in symbol table with current LC
+            int sidx = findSymbol(label);
+            if (sidx == -1) symbolTable.add(new Symbol(label, LC));
+            else symbolTable.get(sidx).address = LC;
+
+            // Add to intermediate code
+            intermediateCode.add("DL(" + (Arrays.asList(DL).indexOf(dl) + 1) + ") C(" + size + ")");
+            LC += size; // DS/DC occupies memory space
+            return;
+        }
+
+        // ---------------- IMPERATIVE STATEMENTS (Instructions) ----------------
+        // Example: MOVER AREG, ='5' or ADD BREG, X
+        String op = tokens[0].toUpperCase();
+        if (Arrays.asList(IS).contains(op)) {
+            int isIndex = Arrays.asList(IS).indexOf(op) + 1; // Instruction number (e.g., ADD=1)
+            StringBuilder ic = new StringBuilder();
+            ic.append("IS(").append(String.format("%02d", isIndex)).append(")");
+
+            // Handle register part
+            String regToken = "0";
+            if (tokens.length > 1 && Arrays.asList(REG).contains(tokens[1].toUpperCase())) {
+                regToken = String.valueOf(Arrays.asList(REG).indexOf(tokens[1].toUpperCase()) + 1);
+            }
+            ic.append(" ").append(regToken);
+
+            // Handle operand (symbol or literal)
+            if (tokens.length > 2) {
+                String opnd = tokens[2];
+                if (opnd.startsWith("='") || opnd.startsWith("=")) {
+                    // LITERAL (e.g., ='5')
+                    int lidx = findLiteral(opnd);
+                    if (lidx == -1) { 
+                        literalTable.add(new Literal(opnd, -1)); 
+                        lidx = literalTable.size() - 1; 
+                    }
+                    ic.append(" L").append(lidx);
+                } else {
+                    // SYMBOL (e.g., X)
+                    int sidx = findSymbol(opnd);
+                    if (sidx == -1) { 
+                        symbolTable.add(new Symbol(opnd, -1)); 
+                        sidx = symbolTable.size() - 1; 
+                    }
+                    ic.append(" S").append(sidx);
+                }
+            }
+
+            // Add to intermediate code
+            intermediateCode.add(ic.toString());
+            LC += 1; // Instruction occupies 1 memory location
+            return;
+        }
+
+        // ---------------- LABEL + INSTRUCTION (e.g., LOOP MOVER AREG, X) ----------------
+        if (tokens.length >= 2) {
+            String possibleOp = tokens[1].toUpperCase();
+            if (Arrays.asList(IS).contains(possibleOp)) {
+                // tokens[0] = label, define it in symbol table
+                String label = tokens[0];
+                int sidx = findSymbol(label);
+                if (sidx == -1) symbolTable.add(new Symbol(label, LC));
+                else symbolTable.get(sidx).address = LC;
+
+                // Process remaining part recursively
+                String[] rest = Arrays.copyOfRange(tokens, 1, tokens.length);
+                String joined = String.join(" ", rest);
+                processLine(joined);
+                return;
+            }
+        }
+
+        // ---------------- INVALID / COMMENT LINE ----------------
+        System.err.println("Warning: Unrecognized line (ignored): " + line);
+    }
+
+    // ---------------- HELPER METHODS ----------------
+    static int findSymbol(String name) {
+        for (int i = 0; i < symbolTable.size(); i++) 
+            if (symbolTable.get(i).name.equals(name)) return i;
+        return -1;
+    }
+
+    static int findLiteral(String lit) {
+        for (int i = 0; i < literalTable.size(); i++) 
+            if (literalTable.get(i).literal.equals(lit)) return i;
+        return -1;
+    }
+
+    // Assign addresses to literals sequentially starting from current LC
+    static void assignLiterals() {
+        for (int i = 0; i < literalTable.size(); i++) {
+            Literal l = literalTable.get(i);
+            if (l.address == -1) {
+                l.address = LC;
+                LC += 1;
+            }
+        }
+    }
+
+    // ---------------- PASS 2 ----------------
+    // Converts intermediate code to actual machine code
+    static void pass2() {
+        for (String line : intermediateCode) {
+            generateMachineCode(line);
+        }
+    }
+
+    // ---------------- MACHINE CODE GENERATION ----------------
+    static void generateMachineCode(String line) {
+        line = line.trim();
+
+        // 1. Assembler Directives (AD) - No machine code generated
+        if (line.startsWith("AD")) {
+            return;
+        }
+
+        // 2. Declarative Statements (DL)
+        if (line.startsWith("DL")) {
+            // Format: DL(01) C(size)
+            int cIndex = line.indexOf("C(");
+            int cValue = 0;
+            if (cIndex != -1) {
+                int start = cIndex + 2;
+                int end = line.indexOf(")", start);
+                if (end != -1) {
+                    try { 
+                        cValue = Integer.parseInt(line.substring(start, end)); 
+                    } catch (Exception e) { 
+                        cValue = 0; 
+                    }
+                }
+            }
+            // Example: DS 1 → 00 0 1
+            System.out.println("00 0 " + cValue);
+            return;
+        }
+
+        // 3. Imperative Statements (IS)
+        if (line.startsWith("IS")) {
+            // Example: IS(04) 1 L0 → opcode=04, reg=1, operand=L0
+            String[] parts = line.split("\\s+");
+            String isPart = parts[0]; 
+            String opcodeNum = "00";
+            int p1 = isPart.indexOf("("), p2 = isPart.indexOf(")");
+            if (p1 != -1 && p2 != -1) {
+                opcodeNum = isPart.substring(p1+1, p2);
+            }
+
+            String reg = (parts.length > 1) ? parts[1] : "0";
+            String operand = (parts.length > 2) ? parts[2] : null;
+            String address = "000";
+
+            // Replace operand references with actual address
+            if (operand != null) {
+                if (operand.startsWith("S")) { // Symbol reference
+                    int idx = Integer.parseInt(operand.substring(1));
+                    if (idx >= 0 && idx < symbolTable.size()) 
+                        address = String.valueOf(symbolTable.get(idx).address);
+                } else if (operand.startsWith("L")) { // Literal reference
+                    int idx = Integer.parseInt(operand.substring(1));
+                    if (idx >= 0 && idx < literalTable.size()) 
+                        address = String.valueOf(literalTable.get(idx).address);
+                }
+            }
+
+            // Print final machine instruction
+            // Format: Opcode Register Address → e.g., "04 1 104"
+            System.out.println(opcodeNum + " " + reg + " " + address);
+            return;
+        }
+
+        // 4. Unknown lines
+        System.err.println("Pass2: Unrecognized intermediate line: " + line);
+    }
+}
+
+
+
+START 100
+MOVER AREG, ='5'
+ADD BREG, X
+X DS 1
+END

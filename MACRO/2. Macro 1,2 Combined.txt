@@ -1,0 +1,226 @@
+import java.util.*;
+
+// ===============================
+// CLASS: MNTEntry
+// ===============================
+// Represents one entry of the Macro Name Table (MNT)
+// Stores the macro name and the index of its definition in MDT
+class MNTEntry {
+    String name;     // Macro name (e.g., INCR)
+    int mdtIndex;    // Index in MDT where this macro starts
+
+    MNTEntry(String name, int mdtIndex) {
+        this.name = name;
+        this.mdtIndex = mdtIndex;
+    }
+}
+
+// ===============================
+// CLASS: MacroProcessor (Main Class)
+// ===============================
+public class MacroProcessor {
+
+    // ----------- TABLES USED IN BOTH PASSES -----------
+    // MNT → Macro Name Table (macro name and MDT index)
+    // MDT → Macro Definition Table (macro body)
+    // ALA → Argument List Array (macro arguments)
+    static List<MNTEntry> MNT = new ArrayList<>();
+    static List<String> MDT = new ArrayList<>();
+    static List<String> ALA = new ArrayList<>();
+
+    // ===============================
+    // MAIN METHOD
+    // ===============================
+    public static void main(String[] args) {
+
+        Scanner sc = new Scanner(System.in);
+        List<String> code = new ArrayList<>();
+
+        // Step 1: Take input from user line by line
+        // User types 'STOP' when the input program ends
+        System.out.println("Enter the source code (type 'STOP' to finish):");
+        while (true) {
+            String line = sc.nextLine().trim();
+            if (line.equalsIgnoreCase("STOP")) break; // Stop reading on 'STOP'
+            code.add(line);
+        }
+
+        // Convert the input into an array of lines
+        String[] codeArr = code.toArray(new String[0]);
+
+        // --- PASS 1: PROCESS MACRO DEFINITIONS ---
+        System.out.println("\n=== PASS 1: MACRO DEFINITION PROCESSING ===");
+        pass1(codeArr);  // Build MNT, MDT, ALA tables
+        printTables();   // Display the contents of all tables
+
+        // --- PASS 2: EXPAND MACRO CALLS ---
+        System.out.println("\n=== PASS 2: MACRO EXPANSION ===");
+        pass2(codeArr);  // Perform macro expansion
+    }
+
+    // ===============================
+    // PASS 1: BUILD MNT, MDT, AND ALA
+    // ===============================
+    static void pass1(String[] code) {
+
+        boolean inMacro = false;   // Flag to track if we are inside a macro definition
+        int mdtIndex = 0;          // Keeps track of current MDT index
+        String currentMacro = "";  // Holds name of macro currently being processed
+
+        // Traverse each line of input code
+        for (int i = 0; i < code.length; i++) {
+            String line = code[i].trim();
+
+            // When we find the keyword "MACRO", start recording the macro definition
+            if (line.equalsIgnoreCase("MACRO")) {
+                inMacro = true;
+                continue;
+            }
+
+            // If we are currently inside a macro definition
+            if (inMacro) {
+
+                // If the macro ends (MEND found)
+                if (line.equalsIgnoreCase("MEND")) {
+                    MDT.add("MEND");       // Add MEND to MDT
+                    inMacro = false;       // End of macro
+                    currentMacro = "";     // Reset current macro name
+                }
+
+                // If this is the macro prototype line (e.g., INCR &ARG1,&ARG2)
+                else if (currentMacro.equals("")) {
+
+                    // Split line into macro name and arguments
+                    String[] parts = line.split("[ ,]+");
+                    currentMacro = parts[0]; // e.g., INCR
+
+                    // Add macro name and MDT start index to MNT
+                    MNT.add(new MNTEntry(currentMacro, mdtIndex));
+
+                    // Store macro arguments (&ARG1, &ARG2) in ALA
+                    for (int j = 1; j < parts.length; j++) {
+                        if (!ALA.contains(parts[j])) ALA.add(parts[j]);
+                    }
+                }
+
+                // If we are inside macro body lines (ADD, SUB etc.)
+                else {
+                    // Replace argument names with positional references (#0, #1, ...)
+                    String temp = line;
+                    for (int j = 0; j < ALA.size(); j++) {
+                        temp = temp.replace(ALA.get(j), "#" + j);
+                    }
+
+                    // Example:
+                    // ADD &ARG1,=1 → ADD #0,=1
+                    // SUB &ARG2,=1 → SUB #1,=1
+                    MDT.add(temp);   // Add modified line to MDT
+                    mdtIndex++;      // Increment MDT index
+                }
+            }
+        }
+    }
+
+    // ===============================
+    // PASS 2: MACRO EXPANSION
+    // ===============================
+    static void pass2(String[] code) {
+
+        System.out.println("\n--- Expanded Source Code ---");
+
+        boolean inMacroDef = false;  // To skip over macro definitions
+
+        // Go through every line of the input code again
+        for (String line : code) {
+            line = line.trim();
+
+            // Skip macro definition section (MACRO to MEND)
+            if (line.equalsIgnoreCase("MACRO")) { 
+                inMacroDef = true; 
+                continue; 
+            }
+            if (inMacroDef && line.equalsIgnoreCase("MEND")) {
+                inMacroDef = false; 
+                continue;
+            }
+            if (inMacroDef) continue;
+
+            // Split the line to check if first word is a macro call
+            String[] parts = line.split("[ ,]+");
+
+            // Try to find the macro name in MNT
+            Optional<MNTEntry> entry = MNT.stream()
+                                          .filter(m -> m.name.equals(parts[0]))
+                                          .findFirst();
+
+            // If the line is a macro call (found in MNT)
+            if (entry.isPresent()) {
+
+                // Build argument mapping (e.g., #0 → AREG, #1 → BREG)
+                Map<String, String> argMap = new HashMap<>();
+                for (int i = 1; i < parts.length; i++) {
+                    argMap.put("#" + (i - 1), parts[i]);
+                }
+
+                // Get the starting index of macro definition from MNT
+                int idx = entry.get().mdtIndex;
+
+                // Replace positional arguments in MDT with actual values
+                while (!MDT.get(idx).equals("MEND")) {
+                    String expanded = MDT.get(idx);
+
+                    // Replace #0, #1 etc. with real arguments
+                    for (Map.Entry<String, String> e : argMap.entrySet()) {
+                        expanded = expanded.replace(e.getKey(), e.getValue());
+                    }
+
+                    // Example Expansion:
+                    // ADD #0,=1 → ADD AREG,=1
+                    // SUB #1,=1 → SUB BREG,=1
+                    System.out.println(expanded);
+                    idx++;
+                }
+            }
+
+            // If the line is NOT a macro call, just print it as it is
+            else {
+                System.out.println(line);
+            }
+        }
+    }
+
+    // ===============================
+    // PRINT ALL TABLES
+    // ===============================
+    static void printTables() {
+
+        // Display Macro Name Table (MNT)
+        System.out.println("\n--- MNT (Macro Name Table) ---");
+        for (int i = 0; i < MNT.size(); i++)
+            System.out.println(i + "\t" + MNT.get(i).name + "\t" + MNT.get(i).mdtIndex);
+
+        // Display Macro Definition Table (MDT)
+        System.out.println("\n--- MDT (Macro Definition Table) ---");
+        for (int i = 0; i < MDT.size(); i++)
+            System.out.println(i + "\t" + MDT.get(i));
+
+        // Display Argument List Array (ALA)
+        System.out.println("\n--- ALA (Argument List Array) ---");
+        for (int i = 0; i < ALA.size(); i++)
+            System.out.println(i + "\t" + ALA.get(i));
+    }
+}
+
+MACRO
+ADD_TWO &ARG1,&ARG2
+LDA &ARG1
+ADD &ARG2
+STA RESULT
+MEND
+START
+READ A
+READ B
+ADD_TWO A,B
+PRINT RESULT
+STOP
+END

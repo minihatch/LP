@@ -1,0 +1,134 @@
+import java.util.*;
+
+abstract class PageReplacement {
+    int frames;
+    List<Integer> referenceString;
+
+    PageReplacement(int frames, List<Integer> referenceString) {
+        this.frames = frames;
+        this.referenceString = referenceString;
+    }
+
+    abstract void execute();
+}
+
+// ---------------- FIFO ----------------
+class FIFO extends PageReplacement {
+    FIFO(int frames, List<Integer> referenceString) {
+        super(frames, referenceString);
+    }
+
+    @Override
+    void execute() {
+        Queue<Integer> memory = new LinkedList<>();
+        int faults = 0;
+        for (int page : referenceString) {
+            if (!memory.contains(page)) {
+                if (memory.size() == frames) memory.poll();
+                memory.add(page);
+                faults++;
+            }
+            System.out.println("Page: " + page + " | Memory: " + memory);
+        }
+        System.out.println("FIFO Page Faults = " + faults + "\n");
+    }
+}
+
+// ---------------- LRU ----------------
+class LRU extends PageReplacement {
+    LRU(int frames, List<Integer> referenceString) {
+        super(frames, referenceString);
+    }
+
+    @Override
+    void execute() {
+        LinkedHashSet<Integer> memory = new LinkedHashSet<>();
+        int faults = 0;
+        for (int page : referenceString) {
+            if (!memory.contains(page)) {
+                if (memory.size() == frames) {
+                    int first = memory.iterator().next();
+                    memory.remove(first);
+                }
+                faults++;
+            } else {
+                memory.remove(page); // refresh usage
+            }
+            memory.add(page);
+            System.out.println("Page: " + page + " | Memory: " + memory);
+        }
+        System.out.println("LRU Page Faults = " + faults + "\n");
+    }
+}
+
+// ---------------- Optimal ----------------
+class Optimal extends PageReplacement {
+    Optimal(int frames, List<Integer> referenceString) {
+        super(frames, referenceString);
+    }
+
+    @Override
+    void execute() {
+        List<Integer> memory = new ArrayList<>();
+        int faults = 0;
+        for (int i = 0; i < referenceString.size(); i++) {
+            int page = referenceString.get(i);
+            if (!memory.contains(page)) {
+                if (memory.size() == frames) {
+                    // Find the farthest page in future
+                    int farthestIndex = -1, replacePage = -1;
+                    for (int m : memory) {
+                        int nextUse = referenceString.subList(i + 1, referenceString.size()).indexOf(m);
+                        if (nextUse == -1) { // not used again
+                            replacePage = m;
+                            break;
+                        }
+                        if (nextUse > farthestIndex) {
+                            farthestIndex = nextUse;
+                            replacePage = m;
+                        }
+                    }
+                    memory.remove((Integer) replacePage);
+                }
+                memory.add(page);
+                faults++;
+            }
+            System.out.println("Page: " + page + " | Memory: " + memory);
+        }
+        System.out.println("Optimal Page Faults = " + faults + "\n");
+    }
+}
+
+// ---------------- Main Class ----------------
+public class PageReplacementSimulator {
+    public static void main(String[] args) {
+        Scanner sc = new Scanner(System.in);
+
+        // Take number of frames
+        System.out.print("Enter number of frames: ");
+        int frames = sc.nextInt();
+
+        // Take reference string input
+        System.out.print("Enter length of reference string: ");
+        int n = sc.nextInt();
+
+        List<Integer> referenceString = new ArrayList<>();
+        System.out.println("Enter the reference string elements:");
+        for (int i = 0; i < n; i++) {
+            referenceString.add(sc.nextInt());
+        }
+
+        // Display input
+        System.out.println("\nReference String: " + referenceString + "\n");
+
+        // Run all algorithms
+        PageReplacement fifo = new FIFO(frames, referenceString);
+        fifo.execute();
+
+        PageReplacement lru = new LRU(frames, referenceString);
+        lru.execute();
+
+        PageReplacement optimal = new Optimal(frames, referenceString);
+        optimal.execute();
+    }
+}
